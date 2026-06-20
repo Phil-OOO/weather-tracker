@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<!--
+  templates/index.html — Jinja2 template for the Climate Temperature Tracker
+  
+  HOW JINJA2 TEMPLATING WORKS:
+    Flask uses the Jinja2 engine to fill in dynamic data before sending HTML.
+    Key syntax:
+      {{ variable }}       — Outputs a Python variable as text
+      {% for x in list %}  — Loops over a list
+      {% if condition %}   — Conditional block
+      {% endfor / endif %} — Closes a block
+    The "readings" variable was passed in from render_template() in app.py.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Climate Temperature Tracker</title>
+
+  <!-- Chart.js from CDN — provides the line chart functionality -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- Google Fonts — Syne (display) + DM Mono (data/numbers) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ── CSS Custom Properties (variables) ─────────────────────────── */
+    :root {
+      --bg:        #0b0f1a;
+      --surface:   #111827;
+      --border:    #1e2d40;
+      --accent:    #00d4ff;
+      --accent2:   #ff6b35;
+      --text:      #e2e8f0;
+      --muted:     #64748b;
+      --radius:    12px;
+    }
+
+    /* ── Reset & Base ───────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'DM Mono', monospace;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      /* Subtle dot-grid background texture */
+      background-image: radial-gradient(circle, #1e2d40 1px, transparent 1px);
+      background-size: 28px 28px;
+    }
+
+    /* ── Layout wrapper ─────────────────────────────────────────────── */
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 2.5rem 1.5rem 4rem;
+    }
+
+    /* ── Header ─────────────────────────────────────────────────────── */
+    header {
+      margin-bottom: 2.5rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1.5rem;
+    }
+    header h1 {
+      font-family: 'Syne', sans-serif;
+      font-size: clamp(1.8rem, 5vw, 2.8rem);
+      font-weight: 800;
+      letter-spacing: -1px;
+      /* Gradient text using the two accent colours */
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    header p {
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-top: 0.4rem;
+    }
+
+    /* ── Cards ───────────────────────────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.75rem;
+      margin-bottom: 1.75rem;
+    }
+    .card h2 {
+      font-family: 'Syne', sans-serif;
+      font-size: 1rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--accent);
+      margin-bottom: 1.25rem;
+    }
+
+    /* ── Form ────────────────────────────────────────────────────────── */
+    /*
+      The action="/submit" and method="POST" tell the browser to send a
+      POST request to our Flask /submit route when the form is submitted.
+    */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 1rem;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+    label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: var(--muted);
+    }
+    input {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-family: 'DM Mono', monospace;
+      font-size: 0.9rem;
+      padding: 0.6rem 0.85rem;
+      transition: border-color 0.2s;
+      width: 100%;
+    }
+    input:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    /* Style the date picker calendar icon */
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      filter: invert(0.6);
+      cursor: pointer;
+    }
+
+    button[type="submit"] {
+      grid-column: 1 / -1;          /* span all columns */
+      background: var(--accent);
+      border: none;
+      border-radius: 8px;
+      color: var(--bg);
+      cursor: pointer;
+      font-family: 'Syne', sans-serif;
+      font-size: 0.9rem;
+      font-weight: 700;
+      letter-spacing: 1px;
+      padding: 0.75rem;
+      text-transform: uppercase;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+    button[type="submit"]:hover  { opacity: 0.85; }
+    button[type="submit"]:active { transform: scale(0.98); }
+
+    /* ── Chart canvas ────────────────────────────────────────────────── */
+    .chart-wrap {
+      position: relative;
+      height: 300px;   /* fixed height; Chart.js needs a bounded container */
+    }
+
+    /* ── Readings table ──────────────────────────────────────────────── */
+    .table-scroll { overflow-x: auto; }   /* horizontal scroll on small screens */
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    th {
+      text-align: left;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+    }
+    td {
+      padding: 0.6rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+    }
+    /* Zebra stripes for readability */
+    tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
+
+    .temp-val {
+      color: var(--accent2);
+      font-weight: 400;
+    }
+    .empty-state {
+      text-align: center;
+      padding: 2rem;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <!-- ── Header ─────────────────────────────────────────────────── -->
+  <header>
+    <h1>🌡 Climate Tracker</h1>
+    <p>Record and visualise temperature readings by city</p>
+  </header>
+
+  <!-- ── Form card ──────────────────────────────────────────────── -->
+  <div class="card">
+    <h2>Add a Reading</h2>
+
+    <!--
+      action="/submit" → POST request goes to Flask's /submit route
+      method="POST"    → HTTP POST (sends data in the request body, not the URL)
+    -->
+    <form action="/submit" method="POST">
+      <div class="form-grid">
+
+        <!-- Each input's "name" attribute must match request.form["name"] in app.py -->
+        <div class="field">
+          <label for="city">City</label>
+          <input type="text" id="city" name="city"
+                 placeholder="e.g. Accra" required />
+        </div>
+
+        <div class="field">
+          <label for="temperature">Temperature (°C)</label>
+          <input type="number" id="temperature" name="temperature"
+                 step="0.1" placeholder="e.g. 31.5" required />
+        </div>
+
+        <div class="field">
+          <label for="date">Date</label>
+          <input type="date" id="date" name="date" required />
+        </div>
+
+        <button type="submit">Save Reading</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ── Chart card ─────────────────────────────────────────────── -->
+  <div class="card">
+    <h2>Temperature Over Time</h2>
+    <div class="chart-wrap">
+      <!--
+        The <canvas> element is where Chart.js draws the chart.
+        We reference it by id="tempChart" in the JavaScript below.
+      -->
+      <canvas id="tempChart"></canvas>
+    </div>
+  </div>
+
+  <!-- ── Table card ─────────────────────────────────────────────── -->
+  <div class="card">
+    <h2>All Readings</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>City</th>
+            <th>Temp (°C)</th>
+            <th>Date</th>
+          </tr>
+        </thead>
+        <tbody>
+
+          <!--
+            Jinja2 for-loop: iterates over the "readings" list passed from app.py.
+            Each "row" is a sqlite3.Row object; we access columns by name.
+          -->
+          {% for row in readings %}
+          <tr>
+            <td>{{ row["id"] }}</td>
+            <td>{{ row["city"] }}</td>
+            <td class="temp-val">{{ row["temperature"] }}°</td>
+            <td>{{ row["date"] }}</td>
+          </tr>
+          {% else %}
+          <!-- {% else %} on a for-loop runs when the list is empty -->
+          <tr>
+            <td colspan="4" class="empty-state">
+              No readings yet — add one above!
+            </td>
+          </tr>
+          {% endfor %}
+
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div><!-- /.container -->
+
+<!-- ── Chart.js script ──────────────────────────────────────────────────── -->
+<script>
+  /*
+   * HOW THIS WORKS:
+   *   1. Jinja2 renders the readings list into inline JavaScript arrays
+   *      before the page is sent to the browser.
+   *   2. Chart.js reads those arrays and draws a line chart on the <canvas>.
+   *
+   * Jinja2 tip: the `| tojson` filter safely converts Python objects to
+   * valid JSON strings, handling quotes and special characters for you.
+   */
+
+  // Pull data from Jinja2 into JavaScript variables.
+  // tojson turns a Python list into a JS array literal, e.g. ["Accra", "London"]
+  const labels = {{ readings | map(attribute='date')        | list | tojson }};
+  const temps  = {{ readings | map(attribute='temperature') | list | tojson }};
+  const cities = {{ readings | map(attribute='city')        | list | tojson }};
+
+  // Get a reference to the <canvas> element
+  const ctx = document.getElementById("tempChart").getContext("2d");
+
+  new Chart(ctx, {
+    type: "line",           // Line chart (other options: "bar", "pie", "scatter"…)
+
+    data: {
+      labels: labels,       // X-axis labels (dates)
+      datasets: [{
+        label: "Temperature (°C)",
+        data: temps,         // Y-axis values
+
+        // Line styling
+        borderColor:     "#00d4ff",
+        borderWidth:     2,
+        pointBackgroundColor: "#ff6b35",
+        pointRadius:     5,
+        pointHoverRadius: 7,
+
+        // Area fill under the line (gradient defined below)
+        fill: true,
+        backgroundColor: function(context) {
+          // Create a top-to-bottom gradient for the fill area
+          const chart = context.chart;
+          const { ctx: c, chartArea } = chart;
+          if (!chartArea) return "transparent";
+          const gradient = c.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+          gradient.addColorStop(0,   "rgba(0, 212, 255, 0.25)");
+          gradient.addColorStop(1,   "rgba(0, 212, 255, 0.00)");
+          return gradient;
+        },
+
+        tension: 0.35,       // Curve smoothness (0 = straight lines, 1 = very curved)
+      }]
+    },
+
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,  // Lets our .chart-wrap height control the size
+
+      plugins: {
+        legend: { display: false },   // Hide the legend (only one dataset)
+        tooltip: {
+          // Custom tooltip: show city name alongside temperature
+          callbacks: {
+            title:  (items) => `${cities[items[0].dataIndex]} — ${labels[items[0].dataIndex]}`,
+            label:  (item)  => ` ${item.raw}°C`
+          }
+        }
+      },
+
+      scales: {
+        x: {
+          ticks: { color: "#64748b", font: { family: "'DM Mono'" } },
+          grid:  { color: "#1e2d40" }
+        },
+        y: {
+          ticks: {
+            color: "#64748b",
+            font: { family: "'DM Mono'" },
+            callback: (v) => v + "°"   // Append degree symbol to Y labels
+          },
+          grid:  { color: "#1e2d40" }
+        }
+      }
+    }
+  });
+</script>
+
+</body>
+</html>
